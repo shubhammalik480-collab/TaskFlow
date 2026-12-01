@@ -29,6 +29,7 @@ import {
   Pencil,
   Trash2,
   GripVertical,
+  UserPlus,
 } from "lucide-react";
 
 import API from "../api/axios";
@@ -84,12 +85,26 @@ function TaskCard({ task, onEdit, onDelete, getPriorityColor }) {
     opacity: isDragging ? 0.4 : 1,
   };
 
+  const assignedMember = task.assignedTo;
+
+  const memberName = assignedMember?.name || "Unassigned";
+
+  const initials = assignedMember?.name
+    ? assignedMember.name
+        .split(" ")
+        .map((part) => part[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "";
+
   return (
     <div
       ref={setNodeRef}
       style={style}
       className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
     >
+      {/* Task Title */}
       <div className="mb-3 flex items-start justify-between gap-2">
         <h3 className="break-words font-semibold text-slate-800">
           {task.title}
@@ -106,10 +121,12 @@ function TaskCard({ task, onEdit, onDelete, getPriorityColor }) {
         </button>
       </div>
 
+      {/* Description */}
       <p className="mb-4 break-words text-sm leading-5 text-slate-500">
         {task.description || "No description provided."}
       </p>
 
+      {/* Priority */}
       <div className="mb-4">
         <span
           className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${getPriorityColor(
@@ -120,6 +137,37 @@ function TaskCard({ task, onEdit, onDelete, getPriorityColor }) {
         </span>
       </div>
 
+      {/* Assigned Member */}
+      <div className="mb-4 flex items-center gap-2">
+        {assignedMember ? (
+          <>
+            {assignedMember.avatar ? (
+              <img
+                src={assignedMember.avatar}
+                alt={memberName}
+                className="h-8 w-8 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+                {initials}
+              </div>
+            )}
+
+            <div>
+              <p className="text-xs text-slate-400">Assigned to</p>
+              <p className="text-sm font-medium text-slate-700">
+                {memberName}
+              </p>
+            </div>
+          </>
+        ) : (
+          <span className="text-xs text-slate-400">
+            Unassigned
+          </span>
+        )}
+      </div>
+
+      {/* Footer Actions */}
       <div className="flex items-center justify-between border-t border-slate-100 pt-3">
         <div className="flex items-center gap-1 text-xs text-slate-400">
           <CalendarDays size={14} />
@@ -179,7 +227,7 @@ function KanbanColumn({
         <div className="flex items-center gap-2">
           <span className={`h-3 w-3 rounded-full ${styles.color}`} />
 
-          <h2 className="font-bold text-slate-700">
+          <h2 className="break-words font-bold text-slate-700">
             {column.title}
           </h2>
 
@@ -531,10 +579,11 @@ function BoardView() {
       const response = await API.put(
         `/tasks/${boardId}/${updatedTask._id}`,
         {
-          title: updatedTask.title,
-          description: updatedTask.description,
-          priority: updatedTask.priority,
-        }
+  title: updatedTask.title,
+  description: updatedTask.description,
+  priority: updatedTask.priority,
+  assignedTo: updatedTask.assignedTo || null,
+}
       );
 
       setTasks((previousTasks) =>
@@ -576,6 +625,29 @@ function BoardView() {
     }
   };
 
+  // Add Board Member
+const handleAddMember = async () => {
+  const email = window.prompt("Enter registered user's email:");
+
+  if (!email || !email.trim()) return;
+
+  try {
+    const response = await API.post(`/boards/${boardId}/members`, {
+      email: email.trim(),
+    });
+
+    // Update board members immediately
+    setBoard(response.data.board);
+
+    alert(response.data.message || "Member added successfully!");
+  } catch (err) {
+    console.error("Add Member Error:", err);
+
+    alert(
+      err.response?.data?.message || "Unable to add board member."
+    );
+  }
+};
   // Drag and Drop
   const handleDragEnd = async ({ active, over }) => {
     if (!over) return;
@@ -748,7 +820,7 @@ function BoardView() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-5 sm:p-8">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 p-3 sm:p-5 lg:p-8">
       {/* Header */}
       <div className="mb-8">
         <button
@@ -760,22 +832,76 @@ function BoardView() {
           Back to Dashboard
         </button>
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-800">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words text-2xl font-bold text-slate-800 sm:text-3xl">
               {board?.title || board?.name || "Untitled Board"}
             </h1>
 
-            <p className="mt-2 text-slate-500">
+            <p className="mt-2 break-words text-sm text-slate-500 sm:text-base">
               {board?.description || "No description provided."}
             </p>
+            {/* Board Team Members */}
+<div className="mt-5">
+  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+    Team Members ({board?.members?.length || 0})
+  </p>
+
+  <div className="flex max-w-full items-center overflow-x-auto pb-1">
+    {board?.members?.map((member) => {
+      const initials = member.name
+        ? member.name
+            .split(" ")
+            .map((part) => part[0])
+            .join("")
+            .slice(0, 2)
+            .toUpperCase()
+        : "U";
+
+      return (
+        <div
+          key={member._id}
+          title={`${member.name} (${member.email})`}
+          className="mr-2 flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-blue-100 text-xs font-bold text-blue-700 shadow-sm"
+        >
+          {member.avatar ? (
+            <img
+              src={member.avatar}
+              alt={member.name}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            initials
+          )}
+        </div>
+      );
+    })}
+
+    <button
+      type="button"
+      onClick={handleAddMember}
+      title="Add team member"
+      className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-blue-300 text-blue-600 hover:bg-blue-50"
+    >
+      <UserPlus size={17} />
+    </button>
+  </div>
+</div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3">
+            <button
+  type="button"
+  onClick={handleAddMember}
+  className="flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-3 text-sm font-medium text-blue-600 hover:bg-blue-50 sm:w-auto sm:px-4"
+>
+  <UserPlus size={19} />
+  Add Member
+</button>
             <button
               type="button"
               onClick={handleCreateColumn}
-              className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-3 font-medium text-slate-700 hover:bg-slate-100"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm font-medium text-slate-700 hover:bg-slate-100 sm:w-auto sm:px-4"
             >
               <Plus size={19} />
               Add Column
@@ -784,7 +910,7 @@ function BoardView() {
             <button
               type="button"
               onClick={() => setIsModalOpen(true)}
-              className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-3 text-sm font-medium text-white hover:bg-blue-700 sm:w-auto sm:px-4"
             >
               <Plus size={19} />
               Add Task
@@ -804,7 +930,7 @@ function BoardView() {
           collisionDetection={closestCorners}
           onDragEnd={handleDragEnd}
         >
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+          <div className="-mx-3 flex items-start gap-3 overflow-x-auto overscroll-x-contain px-3 pb-5 sm:mx-0 sm:gap-4 sm:px-0">
             {columns.map((column) => {
               const columnTasks = tasks
                 .filter(
@@ -814,22 +940,26 @@ function BoardView() {
                 .sort((a, b) => a.order - b.order);
 
               return (
-                <KanbanColumn
+                <div
                   key={column._id}
-                  column={column}
-                  columnTasks={columnTasks}
-                  onEdit={handleEditClick}
-                  onDelete={handleDeleteTask}
-                  onEditColumn={handleEditColumn}
-                  onDeleteColumn={handleDeleteColumn}
-                  isMenuOpen={activeColumnMenu === column._id}
-                  onToggleMenu={(columnId) =>
-                    setActiveColumnMenu((current) =>
-                      current === columnId ? null : columnId
-                    )
-                  }
-                  getPriorityColor={getPriorityColor}
-                />
+                  className="w-[82vw] min-w-[280px] max-w-[350px] shrink-0"
+                >
+                  <KanbanColumn
+                    column={column}
+                    columnTasks={columnTasks}
+                    onEdit={handleEditClick}
+                    onDelete={handleDeleteTask}
+                    onEditColumn={handleEditColumn}
+                    onDeleteColumn={handleDeleteColumn}
+                    isMenuOpen={activeColumnMenu === column._id}
+                    onToggleMenu={(columnId) =>
+                      setActiveColumnMenu((current) =>
+                        current === columnId ? null : columnId
+                      )
+                    }
+                    getPriorityColor={getPriorityColor}
+                  />
+                </div>
               );
             })}
           </div>
@@ -838,21 +968,22 @@ function BoardView() {
 
       {/* Add Task Modal */}
       <AddTaskModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onCreate={handleCreateTask}
-      />
-
+  isOpen={isModalOpen}
+  onClose={() => setIsModalOpen(false)}
+  onCreate={handleCreateTask}
+  members={board?.members || []}
+/>
       {/* Edit Task Modal */}
       <EditTaskModal
-        isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          setSelectedTask(null);
-        }}
-        task={selectedTask}
-        onUpdate={handleUpdateTask}
-      />
+  isOpen={isEditModalOpen}
+  onClose={() => {
+    setIsEditModalOpen(false);
+    setSelectedTask(null);
+  }}
+  task={selectedTask}
+  onUpdate={handleUpdateTask}
+  members={board?.members || []}
+/>
     </div>
   );
 }

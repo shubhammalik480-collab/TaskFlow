@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   ArrowUpRight,
   LogOut,
+  Search,
 } from "lucide-react";
 
 function Dashboard({ user, onLogout }) {
@@ -31,40 +32,82 @@ function Dashboard({ user, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Fetch Boards from MongoDB
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Task Search state
+  const [taskResults, setTaskResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
+
+  // Dashboard Statistics
+  const [dashboardStats, setDashboardStats] = useState({
+    totalProjects: 0,
+    teamMembers: 0,
+    completedTasks: 0,
+    pendingTasks: 0,
+  });
+
+  const [boardStats, setBoardStats] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  // Fetch Boards and Dashboard Statistics
   useEffect(() => {
     const fetchBoards = async () => {
       try {
         setLoading(true);
         setError("");
 
+        // Fetch Boards
         const response = await API.get("/boards");
 
-        const formattedBoards = response.data.boards.map((board) => ({
-          id: board._id,
-          name: board.title,
-          description: board.description,
-          progress: 0,
-          members: (board.members || []).map((member) =>
-            member.name
-              ? member.name
-                  .split(" ")
-                  .map((part) => part[0])
-                  .join("")
-                  .slice(0, 2)
-                  .toUpperCase()
-              : "U"
-          ),
-          status: "In Progress",
-        }));
+        // Fetch Dashboard Statistics
+        const statsResponse = await API.get("/dashboard/stats");
+
+        // Store Statistics
+        setDashboardStats(statsResponse.data.stats);
+
+        const fetchedBoardStats =
+          statsResponse.data.boardStats || [];
+
+        setBoardStats(fetchedBoardStats);
+
+        // Format Boards with Dynamic Progress
+        const formattedBoards = response.data.boards.map((board) => {
+          const currentBoardStats = fetchedBoardStats.find(
+            (stat) =>
+              stat.boardId.toString() === board._id.toString()
+          );
+
+          const progress = currentBoardStats?.progress || 0;
+
+          return {
+            id: board._id,
+            name: board.title,
+            description: board.description,
+            progress,
+
+            members: (board.members || []).map((member) =>
+              member.name
+                ? member.name
+                    .split(" ")
+                    .map((part) => part[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()
+                : "U"
+            ),
+
+            status: progress === 100 ? "Completed" : "In Progress",
+          };
+        });
 
         setProjects(formattedBoards);
       } catch (err) {
-        console.error("Fetch Boards Error:", err);
+        console.error("Dashboard Fetch Error:", err);
 
         setError(
           err.response?.data?.message ||
-            "Unable to fetch boards. Please try again."
+            "Unable to fetch dashboard data. Please try again."
         );
       } finally {
         setLoading(false);
@@ -74,35 +117,98 @@ function Dashboard({ user, onLogout }) {
     fetchBoards();
   }, []);
 
-  // Statistics
+  // Global Task Search
+  useEffect(() => {
+    const query = searchQuery.trim();
+
+    if (!query) {
+      setTaskResults([]);
+      setSearchLoading(false);
+      setSearchError("");
+      return;
+    }
+
+    let isActive = true;
+
+    const searchTimer = setTimeout(async () => {
+      try {
+        setSearchLoading(true);
+        setSearchError("");
+
+        const response = await API.get(
+          `/dashboard/search?q=${encodeURIComponent(query)}`
+        );
+
+        if (isActive) {
+          setTaskResults(response.data.tasks || []);
+        }
+      } catch (err) {
+        console.error("Task Search Error:", err);
+
+        if (isActive) {
+          setTaskResults([]);
+          setSearchError(
+            err.response?.data?.message ||
+              "Unable to search tasks. Please try again."
+          );
+        }
+      } finally {
+        if (isActive) {
+          setSearchLoading(false);
+        }
+      }
+    }, 400);
+
+    return () => {
+      isActive = false;
+      clearTimeout(searchTimer);
+    };
+  }, [searchQuery]);
+
+  // Dashboard Statistics Cards
   const stats = [
     {
       title: "Total Projects",
-      value: projects.length,
+      value: dashboardStats.totalProjects,
       icon: FolderKanban,
       color: "bg-blue-100 text-blue-600",
     },
     {
       title: "Team Members",
-      value: "24",
+      value: dashboardStats.teamMembers,
       icon: Users,
       color: "bg-purple-100 text-purple-600",
     },
     {
       title: "Completed Tasks",
-      value: "48",
+      value: dashboardStats.completedTasks,
       icon: CheckCircle2,
       color: "bg-green-100 text-green-600",
     },
     {
       title: "Pending Tasks",
-      value: "16",
+      value: dashboardStats.pendingTasks,
       icon: Clock,
       color: "bg-orange-100 text-orange-600",
     },
   ];
 
-  // Create new board
+  // Verify logged-in user's role
+useEffect(() => {
+  const checkAdminRole = async () => {
+    try {
+      const response = await API.get("/auth/profile");
+
+      setIsAdmin(response.data.user?.role === "admin");
+    } catch (error) {
+      console.error("Role Verification Error:", error);
+      setIsAdmin(false);
+    }
+  };
+
+  checkAdminRole();
+}, []);
+  // Create New Board
   const handleCreateBoard = (board) => {
     const formattedBoard = {
       id: board._id,
@@ -117,11 +223,36 @@ function Dashboard({ user, onLogout }) {
       formattedBoard,
       ...previousProjects,
     ]);
+
+    setDashboardStats((previousStats) => ({
+      ...previousStats,
+      totalProjects: previousStats.totalProjects + 1,
+    }));
   };
 
-  // Open Board using URL navigation
+  // Open Board
   const handleOpenBoard = (board) => {
     navigate(`/board/${board.id}`);
+  };
+
+  // Filter Projects
+  const filteredProjects = projects.filter((project) => {
+    const query = searchQuery.toLowerCase().trim();
+
+    return (
+      project.name.toLowerCase().includes(query) ||
+      (project.description || "").toLowerCase().includes(query)
+    );
+  });
+
+  // Open Task's Board
+  const handleOpenTask = (task) => {
+    const boardId =
+      task.board?._id || task.board;
+
+    if (boardId) {
+      navigate(`/board/${boardId}`);
+    }
   };
 
   return (
@@ -142,17 +273,22 @@ function Dashboard({ user, onLogout }) {
         }`}
       >
         <Sidebar
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
-          onCreateClick={() => setIsModalOpen(true)}
-        />
+  isOpen={isSidebarOpen}
+  onClose={() => setIsSidebarOpen(false)}
+  onCreateClick={() => setIsModalOpen(true)}
+  isAdmin={isAdmin}
+/>
       </div>
 
       {/* Main Content */}
       <main className="min-w-0 flex-1">
 
         {/* Navbar */}
-        <Navbar onMenuClick={() => setIsSidebarOpen(true)} />
+        <Navbar
+  user={user}
+  onMenuClick={() => setIsSidebarOpen(true)}
+  onSearchChange={setSearchQuery}
+/>
 
         <div className="p-5 sm:p-8">
 
@@ -222,7 +358,10 @@ function Dashboard({ user, onLogout }) {
           </section>
 
           {/* Projects Section */}
-          <section>
+          <section id="boards-section">
+
+            {/* Section Heading */}
+            
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-bold text-slate-800">
@@ -239,6 +378,89 @@ function Dashboard({ user, onLogout }) {
                 <ArrowUpRight size={17} />
               </button>
             </div>
+
+            {/* Task Search Results */}
+            {searchQuery.trim() && (
+              <div className="mb-8">
+
+                <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-slate-800">
+                  <Search size={19} />
+                  Matching Tasks
+                </h3>
+
+                {/* Searching */}
+                {searchLoading && (
+                  <p className="py-3 text-sm text-slate-500">
+                    Searching tasks...
+                  </p>
+                )}
+
+                {/* Search Error */}
+                {searchError && (
+                  <p className="py-3 text-sm text-red-600">
+                    {searchError}
+                  </p>
+                )}
+
+                {/* Task Results */}
+                {!searchLoading &&
+                  !searchError &&
+                  taskResults.length > 0 && (
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+
+                      {taskResults.map((task) => (
+                        <button
+                          key={task._id}
+                          type="button"
+                          onClick={() => handleOpenTask(task)}
+                          className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+
+                            <div>
+                              <h4 className="font-semibold text-slate-800">
+                                {task.title}
+                              </h4>
+
+                              <p className="mt-1 text-sm text-slate-500">
+                                {task.description || "No description"}
+                              </p>
+                            </div>
+
+                            <ArrowUpRight
+                              size={18}
+                              className="shrink-0 text-blue-600"
+                            />
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+
+                            <span className="rounded-md bg-blue-50 px-2 py-1 font-medium text-blue-600">
+                              Project: {task.board?.title || "Unknown"}
+                            </span>
+
+                            <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600">
+                              {task.column?.title || "No Column"}
+                            </span>
+
+                          </div>
+                        </button>
+                      ))}
+
+                    </div>
+                  )}
+
+                {/* No Task Found */}
+                {!searchLoading &&
+                  !searchError &&
+                  taskResults.length === 0 && (
+                    <p className="py-3 text-sm text-slate-500">
+                      No matching tasks found.
+                    </p>
+                  )}
+
+              </div>
+            )}
 
             {/* Loading */}
             {loading && (
@@ -257,7 +479,8 @@ function Dashboard({ user, onLogout }) {
             {/* Project Cards */}
             {!loading && !error && (
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 2xl:grid-cols-3">
-                {projects.map((project) => (
+
+                {filteredProjects.map((project) => (
                   <div
                     key={project.id}
                     onClick={() => handleOpenBoard(project)}
@@ -306,13 +529,14 @@ function Dashboard({ user, onLogout }) {
                       <div
                         className="h-full rounded-full bg-blue-600"
                         style={{
-                          width: `${project.progress || 0}%`,
+                          width: `${project.progress}%`,
                         }}
                       />
                     </div>
 
                     {/* Card Footer */}
                     <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+
                       <div className="flex -space-x-2">
                         {(project.members || []).map((member, index) => (
                           <div
@@ -331,32 +555,49 @@ function Dashboard({ user, onLogout }) {
                             : "bg-blue-50 text-blue-600"
                         }`}
                       >
-                        {project.status || "In Progress"}
+                        {project.status}
                       </span>
+
                     </div>
 
                   </div>
                 ))}
+
               </div>
             )}
 
-            {/* Empty State */}
-            {!loading && !error && projects.length === 0 && (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-                <FolderKanban
-                  size={40}
-                  className="mx-auto text-slate-400"
-                />
+            {/* No Projects */}
+            {!loading &&
+              !error &&
+              projects.length === 0 &&
+              !searchQuery.trim() && (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
 
-                <h3 className="mt-4 font-semibold text-slate-700">
-                  No projects yet
-                </h3>
+                  <FolderKanban
+                    size={40}
+                    className="mx-auto text-slate-400"
+                  />
 
-                <p className="mt-2 text-sm text-slate-500">
-                  Create your first board to get started.
+                  <h3 className="mt-4 font-semibold text-slate-700">
+                    No projects yet
+                  </h3>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    Create your first board to get started.
+                  </p>
+
+                </div>
+              )}
+
+            {/* No Matching Projects */}
+            {!loading &&
+              !error &&
+              searchQuery.trim() &&
+              filteredProjects.length === 0 && (
+                <p className="mt-5 rounded-lg bg-white p-5 text-center text-sm text-slate-500">
+                  No matching projects found.
                 </p>
-              </div>
-            )}
+              )}
 
           </section>
         </div>

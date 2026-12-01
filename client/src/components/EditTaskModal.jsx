@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
 import { X, Pencil } from "lucide-react";
 
-function EditTaskModal({ isOpen, onClose, task, onUpdate }) {
+function EditTaskModal({
+  isOpen,
+  onClose,
+  task,
+  onUpdate,
+  members = [],
+}) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("medium");
+  const [assignedTo, setAssignedTo] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -13,6 +20,11 @@ function EditTaskModal({ isOpen, onClose, task, onUpdate }) {
       setTitle(task.title || "");
       setDescription(task.description || "");
       setPriority(task.priority || "medium");
+
+      setAssignedTo(
+        task.assignedTo?._id || task.assignedTo || ""
+      );
+
       setError("");
     }
   }, [task]);
@@ -31,6 +43,7 @@ function EditTaskModal({ isOpen, onClose, task, onUpdate }) {
         title: title.trim(),
         description: description.trim(),
         priority,
+        assignedTo: assignedTo || null,
       });
 
       onClose();
@@ -100,6 +113,24 @@ function EditTaskModal({ isOpen, onClose, task, onUpdate }) {
             maxLength={500}
             className="mb-5 w-full resize-none rounded-lg border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
           />
+
+          <label className="mb-2 block text-sm font-semibold text-slate-700">
+            Assign To
+          </label>
+
+          <select
+            value={assignedTo}
+            onChange={(e) => setAssignedTo(e.target.value)}
+            className="mb-5 w-full rounded-lg border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+          >
+            <option value="">Unassigned</option>
+
+            {members.map((member) => (
+              <option key={member._id} value={member._id}>
+                {member.name || member.email || "Member"}
+              </option>
+            ))}
+          </select>
 
           <label className="mb-2 block text-sm font-semibold text-slate-700">
             Priority

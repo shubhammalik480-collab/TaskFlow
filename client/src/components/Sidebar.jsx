@@ -6,9 +6,11 @@ import {
   Plus,
   CheckSquare,
   X,
+  ShieldCheck,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 
-function Sidebar({ isOpen, onClose, onCreateClick }) {
+function Sidebar({ isOpen, onClose, onCreateClick, isAdmin }) {
   return (
     <aside
       className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:static lg:translate-x-0 ${
@@ -51,13 +53,31 @@ function Sidebar({ isOpen, onClose, onCreateClick }) {
             Dashboard
           </a>
 
-          <a
-            href="#boards"
-            className="flex items-center gap-3 rounded-lg px-3 py-3 text-slate-600 transition hover:bg-slate-100"
-          >
-            <FolderKanban size={20} />
-            My Boards
-          </a>
+          <button
+  onClick={() => {
+    const target = document.getElementById("boards-section");
+
+    if (target) {
+      onClose?.();
+
+      requestAnimationFrame(() => {
+        const position =
+          target.getBoundingClientRect().top + window.scrollY - 20;
+
+        window.scrollTo({
+          top: position,
+          behavior: "smooth",
+        });
+      });
+    } else {
+      console.error("Boards section not found!");
+    }
+  }}
+  className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-slate-600 transition hover:bg-slate-100"
+>
+  <FolderKanban size={20} />
+  My Boards
+</button>
         </nav>
 
         {/* Create Board */}
@@ -73,21 +93,33 @@ function Sidebar({ isOpen, onClose, onCreateClick }) {
 
       {/* Bottom Navigation */}
       <div className="space-y-2 border-t border-slate-100 p-4">
-        <a
-          href="#settings"
-          className="flex items-center gap-3 rounded-lg px-3 py-3 text-slate-600 hover:bg-slate-100"
-        >
-          <Settings size={20} />
-          Settings
-        </a>
+        <Link
+  to="/settings"
+  onClick={onClose}
+  className="flex items-center gap-3 rounded-lg px-3 py-3 text-slate-600 transition hover:bg-slate-100"
+>
+  <Settings size={20} />
+  Settings
+</Link>
 
-        <a
-          href="#help"
-          className="flex items-center gap-3 rounded-lg px-3 py-3 text-slate-600 hover:bg-slate-100"
-        >
-          <HelpCircle size={20} />
-          Help & Support
-        </a>
+        <Link
+  to="/help"
+  onClick={onClose}
+  className="flex items-center gap-3 rounded-lg px-3 py-3 text-slate-600 transition hover:bg-slate-100"
+>
+  <HelpCircle size={20} />
+  Help & Support
+</Link>
+        {isAdmin && (
+  <Link
+    to="/admin"
+    onClick={onClose}
+    className="flex items-center gap-3 rounded-lg px-3 py-3 font-medium text-purple-600 transition hover:bg-purple-50"
+  >
+    <ShieldCheck size={20} />
+    Admin Panel
+  </Link>
+)}
       </div>
     </aside>
   );
