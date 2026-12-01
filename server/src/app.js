@@ -10,6 +10,9 @@ const app = express();
 const passport = require("./config/passport");
 const columnRoutes = require("./routes/columnRoutes");
 const boardRoutes = require("./routes/boardRoutes");
+const dashboardRoutes = require("./routes/dashboardRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -33,6 +36,12 @@ app.use("/api/tasks", taskRoutes);
 app.use("/api/columns", columnRoutes);
 
 app.use("/api/boards", boardRoutes);
+
+app.use("/api/dashboard", dashboardRoutes);
+
+app.use("/api/notifications", notificationRoutes);
+
+app.use("/api/admin", adminRoutes);
 // Health Check
 app.get("/", (req, res) => {
   res.status(200).json({

@@ -46,6 +46,12 @@ const initializeSocket = (server) => {
 
   io.on("connection", (socket) => {
     console.log(`Authenticated user connected: ${socket.user._id}`);
+    // Join Personal Notification Room
+const userRoom = `user-${socket.user._id}`;
+
+socket.join(userRoom);
+
+console.log(`${socket.user._id} joined personal room`);
 
     // Join Board Room with authorization
     socket.on("join-board", async (boardId) => {

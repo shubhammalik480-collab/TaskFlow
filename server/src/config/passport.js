@@ -63,9 +63,9 @@ passport.use(
       try {
         const user = await User.findById(payload.userId).select("-password");
 
-        if (!user) {
-          return done(null, false);
-        }
+        if (!user || !user.isActive) {
+    return done(null, false);
+}
 
         return done(null, user);
       } catch (error) {

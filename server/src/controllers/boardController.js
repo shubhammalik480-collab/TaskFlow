@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Board = require("../models/Board");
 const Column = require("../models/Column");
+const User = require("../models/User");
 
 // 1. Create Board
 const createBoard = async (req, res) => {
@@ -21,7 +22,6 @@ const createBoard = async (req, res) => {
       members: [req.user._id],
     });
 
-    // Create default Kanban columns
     await Column.insertMany([
       { title: "To Do", board: board._id, order: 0 },
       { title: "In Progress", board: board._id, order: 1 },
@@ -90,7 +90,9 @@ const getBoardById = async (req, res) => {
     }
 
     const userId = req.user._id.toString();
+
     const isOwner = board.owner._id.toString() === userId;
+
     const isMember = board.members.some(
       (member) => member._id.toString() === userId
     );
@@ -115,8 +117,96 @@ const getBoardById = async (req, res) => {
   }
 };
 
+// 4. Add Board Member
+const addBoardMember = async (req, res) => {
+  try {
+    const { boardId } = req.params;
+    const { email } = req.body;
+
+    if (!mongoose.isValidObjectId(boardId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid board ID",
+      });
+    }
+
+    if (!email || !email.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "User email is required",
+      });
+    }
+
+    const board = await Board.findById(boardId);
+
+    if (!board) {
+      return res.status(404).json({
+        success: false,
+        message: "Board not found",
+      });
+    }
+
+    // Only board owner can add members
+    if (board.owner.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "Only the board owner can add members",
+      });
+    }
+
+    const user = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "No registered user found with this email",
+      });
+    }
+
+    if (user._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: "You are already the board owner",
+      });
+    }
+
+    const alreadyMember = board.members.some(
+      (memberId) => memberId.toString() === user._id.toString()
+    );
+
+    if (alreadyMember) {
+      return res.status(400).json({
+        success: false,
+        message: "User is already a board member",
+      });
+    }
+
+    board.members.push(user._id);
+    await board.save();
+
+    const updatedBoard = await Board.findById(boardId)
+      .populate("owner", "name email")
+      .populate("members", "name email");
+
+    return res.status(200).json({
+      success: true,
+      message: `${user.name} added to board successfully`,
+      board: updatedBoard,
+    });
+  } catch (error) {
+    console.error("Add Board Member Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while adding board member",
+    });
+  }
+};
+
 module.exports = {
   createBoard,
   getBoards,
   getBoardById,
+  addBoardMember,
 };

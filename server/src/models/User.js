@@ -26,6 +26,31 @@ const userSchema = new mongoose.Schema(
             type: String,
             default: "",
         },
+        role: {
+    type: String,
+    enum: ["user", "admin"],
+    default: "user",
+},
+
+isActive: {
+    type: Boolean,
+    default: true,
+},
+
+notificationPreferences: {
+    taskAssigned: {
+        type: Boolean,
+        default: true,
+    },
+    taskUpdated: {
+        type: Boolean,
+        default: true,
+    },
+    taskCompleted: {
+        type: Boolean,
+        default: true,
+    },
+},
     },
     {
         timestamps: true,

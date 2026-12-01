@@ -2,6 +2,9 @@ const mongoose = require("mongoose");
 
 const Task = require("../models/Task");
 const Column = require("../models/Column");
+const Notification = require("../models/Notification");
+const User = require("../models/User");
+
 const { getIO } = require("../sockets/socket");
 
 // Helper: Emit event only to the specific board room
@@ -16,11 +19,84 @@ const emitBoardEvent = (boardId, eventName, data) => {
     console.error("Socket Emit Error:", error.message);
   }
 };
+// Helper: Create and send real-time notification
+const createNotification = async ({
+  recipient,
+  sender,
+  board,
+  task,
+  type,
+  message,
+}) => {
+  try {
+    // Avoid notifying yourself
+    if (recipient.toString() === sender.toString()) {
+      return;
+    }
+
+    // Find recipient's notification preferences
+    const user = await User.findById(recipient).select(
+      "notificationPreferences"
+    );
+
+    if (!user) {
+      return;
+    }
+
+    // Map notification type to user preference
+    const preferenceMap = {
+      task_assigned: "taskAssigned",
+      task_updated: "taskUpdated",
+      task_completed: "taskCompleted",
+    };
+
+    const preferenceKey = preferenceMap[type];
+
+    // Stop notification if user disabled this preference
+    if (
+      preferenceKey &&
+      user.notificationPreferences?.[preferenceKey] === false
+    ) {
+      console.log(`Notification disabled by user: ${type}`);
+      return;
+    }
+
+    // Save notification in database
+    const notification = await Notification.create({
+      recipient,
+      sender,
+      board,
+      task,
+      type,
+      message,
+    });
+
+    // Populate notification details
+    const populatedNotification = await Notification.findById(
+      notification._id
+    )
+      .populate("sender", "name avatar")
+      .populate("board", "title")
+      .populate("task", "title");
+
+    // Send real-time notification
+    const io = getIO();
+
+    io.to(`user-${recipient}`).emit(
+      "notification:new",
+      populatedNotification
+    );
+
+    console.log(`Notification sent to user: ${recipient}`);
+  } catch (error) {
+    console.error("Notification Error:", error.message);
+  }
+};
 
 // Helper: Populate task details
 const populateTask = async (taskId) => {
   return await Task.findById(taskId)
-    .populate("assignedTo", "name email")
+    .populate("assignedTo", "name email avatar")
     .populate("createdBy", "name email")
     .populate("column", "title order");
 };
@@ -89,6 +165,20 @@ const createTask = async (req, res) => {
     // Real-time event
     emitBoardEvent(boardId, "task:created", populatedTask);
 
+    // Send notification when task is assigned
+if (
+  task.assignedTo &&
+  task.assignedTo.toString() !== req.user._id.toString()
+) {
+  await createNotification({
+    recipient: task.assignedTo,
+    sender: req.user._id,
+    board: boardId,
+    task: task._id,
+    type: "task_assigned",
+    message: `${req.user.name} assigned you a task: ${task.title}`,
+  });
+}
     res.status(201).json({
       success: true,
       message: "Task created successfully",
@@ -112,7 +202,7 @@ const getTasks = async (req, res) => {
     const tasks = await Task.find({
       board: boardId,
     })
-      .populate("assignedTo", "name email")
+      .populate("assignedTo", "name email avatar")
       .populate("createdBy", "name email")
       .populate("column", "title order")
       .sort({ column: 1, order: 1 });
@@ -160,6 +250,20 @@ const updateTask = async (req, res) => {
     const previousColumn = task.column.toString();
     const previousOrder = task.order;
 
+    // Store previous task details to detect actual updates
+const previousTaskDetails = {
+  title: task.title,
+  description: task.description,
+  priority: task.priority,
+  labels: JSON.stringify(task.labels || []),
+  dueDate: task.dueDate
+    ? new Date(task.dueDate).toISOString()
+    : null,
+};
+    // Store previous assigned user
+const previousAssignedTo = task.assignedTo
+  ? task.assignedTo.toString()
+  : null;
     const allowedFields = [
       "title",
       "description",
@@ -202,7 +306,67 @@ const updateTask = async (req, res) => {
 
     await task.save();
 
-    const populatedTask = await populateTask(task._id);
+const populatedTask = await populateTask(task._id);
+
+// Notify when task is assigned to a new user
+const newAssignedTo = task.assignedTo
+  ? task.assignedTo.toString()
+  : null;
+
+if (
+  newAssignedTo &&
+  newAssignedTo !== previousAssignedTo &&
+  newAssignedTo !== req.user._id.toString()
+) {
+  await createNotification({
+    recipient: task.assignedTo,
+    sender: req.user._id,
+    board: req.board._id,
+    task: task._id,
+    type: "task_assigned",
+    message: `${req.user.name} assigned you a task: ${task.title}`,
+  });
+}
+// Notify when task details are updated
+const taskDetailsChanged =
+  previousTaskDetails.title !== task.title ||
+  previousTaskDetails.description !== task.description ||
+  previousTaskDetails.priority !== task.priority ||
+  previousTaskDetails.labels !== JSON.stringify(task.labels || []) ||
+  previousTaskDetails.dueDate !==
+    (task.dueDate ? new Date(task.dueDate).toISOString() : null);
+
+if (taskDetailsChanged) {
+  const recipient = task.assignedTo || task.createdBy;
+
+  await createNotification({
+    recipient,
+    sender: req.user._id,
+    board: req.board._id,
+    task: task._id,
+    type: "task_updated",
+    message: `${req.user.name} updated the task: ${task.title}`,
+  });
+}
+// Notify when task is completed
+const oldColumn = await Column.findById(previousColumn);
+const currentColumn = await Column.findById(task.column);
+
+const wasCompleted = oldColumn?.title.toLowerCase() === "done";
+const isCompleted = currentColumn?.title.toLowerCase() === "done";
+
+if (!wasCompleted && isCompleted) {
+  const recipient = task.assignedTo || task.createdBy;
+
+  await createNotification({
+    recipient,
+    sender: req.user._id,
+    board: req.board._id,
+    task: task._id,
+    type: "task_completed",
+    message: `${req.user.name} completed the task: ${task.title}`,
+  });
+}
 
     const newColumn = task.column.toString();
     const newOrder = task.order;
