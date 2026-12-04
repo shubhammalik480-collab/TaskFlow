@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 
 function Dashboard({ user, onLogout }) {
+  const [activeMenu, setActiveMenu] = useState(null);
+  const [editingProject, setEditingProject] = useState(null);
+  const [deletingProject, setDeletingProject] = useState(null);
   const navigate = useNavigate();
 
   // Sidebar state
@@ -254,6 +257,60 @@ useEffect(() => {
       navigate(`/board/${boardId}`);
     }
   };
+  const handleUpdateProject = async () => {
+  try {
+    const response = await API.put(
+      `/boards/${editingProject.id}`,
+      {
+        title: editingProject.name,
+        description: editingProject.description,
+      }
+    );
+
+    setProjects((prev) =>
+      prev.map((project) =>
+        project.id === editingProject.id
+          ? {
+              ...project,
+              name: response.data.board.title,
+              description: response.data.board.description,
+            }
+          : project
+      )
+    );
+
+    setEditingProject(null);
+    alert("Project updated successfully!");
+  } catch (error) {
+    alert(
+      error.response?.data?.message || "Unable to update project"
+    );
+  }
+};
+const handleDeleteProject = async () => {
+  try {
+    await API.delete(`/boards/${deletingProject.id}`);
+
+    setProjects((prev) =>
+      prev.filter(
+        (project) => project.id !== deletingProject.id
+      )
+    );
+
+    setDashboardStats((prev) => ({
+      ...prev,
+      totalProjects: Math.max(0, prev.totalProjects - 1),
+    }));
+
+    setDeletingProject(null);
+    alert("Project deleted successfully!");
+  } catch (error) {
+    alert(
+      error.response?.data?.message ||
+        "Unable to delete project"
+    );
+  }
+};
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -488,7 +545,7 @@ useEffect(() => {
                   >
 
                     {/* Card Header */}
-                    <div className="mb-4 flex items-start justify-between">
+                    <div className="relative mb-4 flex items-start justify-between">
                       <div className="rounded-lg bg-blue-50 p-3">
                         <FolderKanban
                           className="text-blue-600"
@@ -496,14 +553,52 @@ useEffect(() => {
                         />
                       </div>
 
-                      <button
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`More options for ${project.name}`}
-                        className="text-slate-400 hover:text-slate-700"
-                      >
-                        <MoreHorizontal size={22} />
-                      </button>
-                    </div>
+                      <div className="relative">
+  <button
+    type="button"
+    onClick={(e) => {
+      e.stopPropagation();
+      setActiveMenu((prev) =>
+        prev === project.id ? null : project.id
+      );
+    }}
+    aria-label={`More options for ${project.name}`}
+    className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+  >
+    <MoreHorizontal size={22} />
+  </button>
+
+  {activeMenu === project.id && (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="absolute right-0 top-9 z-[60] w-40 rounded-lg border border-slate-200 bg-white py-2 shadow-xl"
+    >
+      <button
+        type="button"
+        onClick={() => {
+          setEditingProject(project);
+          setActiveMenu(null);
+        }}
+        className="block w-full px-4 py-2 text-left text-sm hover:bg-slate-50"
+      >
+        Edit Project
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setDeletingProject(project);
+          setActiveMenu(null);
+        }}
+        className="block w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50"
+      >
+        Delete Project
+      </button>
+    </div>
+  )}
+</div>
+</div>
+                    
 
                     {/* Project Details */}
                     <h3 className="text-lg font-semibold text-slate-800">
@@ -602,6 +697,96 @@ useEffect(() => {
           </section>
         </div>
       </main>
+      {/* Edit Project Modal */}
+{editingProject && (
+  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <h2 className="mb-5 text-xl font-bold text-slate-800">
+        Edit Project
+      </h2>
+
+      <label className="mb-2 block text-sm font-medium">
+        Project Name
+      </label>
+
+      <input
+        type="text"
+        value={editingProject.name}
+        onChange={(e) =>
+          setEditingProject({
+            ...editingProject,
+            name: e.target.value,
+          })
+        }
+        className="mb-4 w-full rounded-lg border p-3 outline-none focus:border-blue-500"
+      />
+
+      <label className="mb-2 block text-sm font-medium">
+        Description
+      </label>
+
+      <textarea
+        value={editingProject.description || ""}
+        onChange={(e) =>
+          setEditingProject({
+            ...editingProject,
+            description: e.target.value,
+          })
+        }
+        rows={4}
+        className="mb-5 w-full rounded-lg border p-3 outline-none focus:border-blue-500"
+      />
+
+      <div className="flex justify-end gap-3">
+        <button
+          onClick={() => setEditingProject(null)}
+          className="rounded-lg border px-4 py-2"
+        >
+          Cancel
+        </button>
+
+        <button
+          onClick={handleUpdateProject}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+        >
+          Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+)}
+{/* Delete Project Confirmation Modal */}
+{deletingProject && (
+  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <h2 className="text-xl font-bold text-slate-800">
+        Delete Project?
+      </h2>
+
+      <p className="my-4 text-sm text-slate-600">
+        Are you sure you want to delete{" "}
+        <strong>{deletingProject.name}</strong>?
+        This will permanently delete its columns and tasks.
+      </p>
+
+      <div className="flex justify-end gap-3">
+        <button
+          onClick={() => setDeletingProject(null)}
+          className="rounded-lg border px-4 py-2"
+        >
+          Cancel
+        </button>
+
+        <button
+          onClick={handleDeleteProject}
+          className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700"
+        >
+          Delete Project
+        </button>
+      </div>
+    </div>
+  </div>
+)}
 
       {/* Create Board Modal */}
       <CreateBoardModal

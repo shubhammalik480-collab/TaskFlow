@@ -6,6 +6,8 @@ const {
   getBoards,
   getBoardById,
   addBoardMember,
+  updateBoard,
+  deleteBoard,
 } = require("../controllers/boardController");
 
 const passportAuth = require("../middleware/passportAuth");
@@ -18,6 +20,12 @@ router.get("/", passportAuth, getBoards);
 
 // Add Board Member
 router.post("/:boardId/members", passportAuth, addBoardMember);
+
+// Update Board
+router.put("/:boardId", passportAuth, updateBoard);
+
+// Delete Board
+router.delete("/:boardId", passportAuth, deleteBoard);
 
 // Get Single Board
 router.get("/:boardId", passportAuth, getBoardById);
